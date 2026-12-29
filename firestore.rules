@@ -1,0 +1,342 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp && val <= request.time;
+    }
+
+    function isValidStringList(val, maxSize) {
+      return val is list && val.size() <= maxSize && (val.size() == 0 || val[0] is string);
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidString(data.fullName, 1, 120) &&
+             isValidString(data.email, 3, 254) &&
+             isOptionalString(data, 'photoUrl', 1000) &&
+             isOptionalString(data, 'studyGoal', 200) &&
+             (!('darkMode' in data) || data.darkMode is bool) &&
+             data.onboardingComplete is bool &&
+             data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 10000 &&
+             data.totalStudyMinutes is int && data.totalStudyMinutes >= 0 && data.totalStudyMinutes <= 1000000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt) &&
+             isValidTimestamp(data.lastLoginAt);
+    }
+
+    function isValidStudyDocument(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidString(data.title, 1, 200) &&
+             isValidString(data.fileName, 1, 255) &&
+             data.pageCount is int && data.pageCount >= 0 && data.pageCount <= 2000 &&
+             data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 104857600 &&
+             isOptionalString(data, 'extractedText', 400000) &&
+             isOptionalString(data, 'summary', 20000) &&
+             isValidStringList(data.keyConcepts, 20) &&
+             data.status in ['PROCESSING', 'READY', 'ERROR'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatMessage(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isOptionalString(data, 'documentId', 128) &&
+             isOptionalString(data, 'documentTitle', 200) &&
+             data.role in ['user', 'model'] &&
+             isValidString(data.content, 1, 20000) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidSavedNote(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidString(data.title, 1, 200) &&
+             isValidString(data.content, 1, 20000) &&
+             data.category in ['SUMMARY', 'NOTE'] &&
+             isOptionalString(data, 'sourceDocTitle', 200) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidQuizResult(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidString(data.topic, 1, 200) &&
+             isOptionalString(data, 'documentId', 128) &&
+             data.score is int && data.score >= 0 && data.score <= 1000 &&
+             data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 1000 &&
+             data.score <= data.totalQuestions &&
+             data.percentage is int && data.percentage >= 0 && data.percentage <= 100 &&
+             isValidStringList(data.weakSubtopics, 20) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidFlashcard(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidString(data.deckTitle, 1, 200) &&
+             isValidString(data.front, 1, 2000) &&
+             isValidString(data.back, 1, 4000) &&
+             data.mastered is bool &&
+             data.reviewCount is int && data.reviewCount >= 0 && data.reviewCount <= 100000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWeakTopic(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidString(data.topic, 1, 200) &&
+             isOptionalString(data, 'subject', 120) &&
+             data.accuracyPercent is int && data.accuracyPercent >= 0 && data.accuracyPercent <= 100 &&
+             data.missCount is int && data.missCount >= 0 && data.missCount <= 10000 &&
+             isOptionalString(data, 'recommendation', 1000) &&
+             data.resolved is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- COLLECTIONS (STRICT PER-USER ISOLATION) ---
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'fullName', 'email', 'onboardingComplete',
+                         'streakDays', 'totalStudyMinutes', 'createdAt', 'updatedAt', 'lastLoginAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'fullName', 'email', 'photoUrl', 'studyGoal',
+                         'darkMode', 'onboardingComplete', 'streakDays', 'totalStudyMinutes',
+                         'createdAt', 'updatedAt', 'lastLoginAt'
+                       ]);
+
+      allow update: if isSignedIn() &&
+                       isValidUserProfile(incoming(), userId) &&
+                       isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'fullName', 'email', 'photoUrl', 'studyGoal',
+                         'darkMode', 'onboardingComplete', 'streakDays', 'totalStudyMinutes',
+                         'updatedAt', 'lastLoginAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Uploaded PDF Documents
+      match /documents/{docId} {
+        allow get: if isOwner(userId) && isValidId(docId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(docId) &&
+                         isValidStudyDocument(incoming(), userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'fileName', 'pageCount', 'fileSizeBytes',
+                           'keyConcepts', 'status', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'fileName', 'pageCount', 'fileSizeBytes',
+                           'extractedText', 'summary', 'keyConcepts', 'status',
+                           'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isSignedIn() &&
+                         isValidStudyDocument(incoming(), userId) &&
+                         isOwner(userId) &&
+                         isValidId(docId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'pageCount', 'extractedText', 'summary',
+                           'keyConcepts', 'status', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(docId);
+      }
+
+      // AI Chat History
+      match /chatMessages/{messageId} {
+        allow get: if isOwner(userId) && isValidId(messageId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(messageId) &&
+                         isValidChatMessage(incoming(), userId) &&
+                         incoming().keys().hasAll(['userId', 'role', 'content', 'createdAt']) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'documentId', 'documentTitle', 'role', 'content', 'createdAt'
+                         ]);
+
+        allow update: if isSignedIn() &&
+                         isValidChatMessage(incoming(), userId) &&
+                         isOwner(userId) &&
+                         isValidId(messageId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['content']);
+
+        allow delete: if isOwner(userId) && isValidId(messageId);
+      }
+
+      // Saved Summaries & Notes
+      match /notes/{noteId} {
+        allow get: if isOwner(userId) && isValidId(noteId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(noteId) &&
+                         isValidSavedNote(incoming(), userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'content', 'category', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'content', 'category', 'sourceDocTitle',
+                           'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isSignedIn() &&
+                         isValidSavedNote(incoming(), userId) &&
+                         isOwner(userId) &&
+                         isValidId(noteId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'content', 'category', 'sourceDocTitle', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(noteId);
+      }
+
+      // Quiz Results
+      match /quizzes/{quizId} {
+        allow get: if isOwner(userId) && isValidId(quizId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(quizId) &&
+                         isValidQuizResult(incoming(), userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'topic', 'score', 'totalQuestions',
+                           'percentage', 'weakSubtopics', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'topic', 'documentId', 'score', 'totalQuestions',
+                           'percentage', 'weakSubtopics', 'createdAt'
+                         ]);
+
+        allow update: if false; // Quiz results are immutable records
+
+        allow delete: if isOwner(userId) && isValidId(quizId);
+      }
+
+      // Flashcards
+      match /flashcards/{cardId} {
+        allow get: if isOwner(userId) && isValidId(cardId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(cardId) &&
+                         isValidFlashcard(incoming(), userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'deckTitle', 'front', 'back',
+                           'mastered', 'reviewCount', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'deckTitle', 'front', 'back',
+                           'mastered', 'reviewCount', 'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isSignedIn() &&
+                         isValidFlashcard(incoming(), userId) &&
+                         isOwner(userId) &&
+                         isValidId(cardId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'deckTitle', 'front', 'back', 'mastered', 'reviewCount', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(cardId);
+      }
+
+      // Weak Topics Tracker
+      match /weakTopics/{topicId} {
+        allow get: if isOwner(userId) && isValidId(topicId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(topicId) &&
+                         isValidWeakTopic(incoming(), userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'topic', 'accuracyPercent', 'missCount',
+                           'resolved', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'topic', 'subject', 'accuracyPercent', 'missCount',
+                           'recommendation', 'resolved', 'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isSignedIn() &&
+                         isValidWeakTopic(incoming(), userId) &&
+                         isOwner(userId) &&
+                         isValidId(topicId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'topic', 'subject', 'accuracyPercent', 'missCount',
+                           'recommendation', 'resolved', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(topicId);
+      }
+    }
+  }
+}

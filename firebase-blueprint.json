@@ -1,0 +1,151 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated student profile linked 1:1 with Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "fullName": { "type": "string", "description": "Google account display name" },
+        "email": { "type": "string", "description": "Google account email address (PII, owner-only read)" },
+        "photoUrl": { "type": "string", "description": "Optional Google profile photo URL" },
+        "studyGoal": { "type": "string", "description": "Optional personal learning goal" },
+        "darkMode": { "type": "boolean", "description": "Optional persisted dark mode preference" },
+        "onboardingComplete": { "type": "boolean", "description": "Whether first-time welcome flow completed" },
+        "streakDays": { "type": "integer", "description": "Consecutive days studied" },
+        "totalStudyMinutes": { "type": "integer", "description": "Accumulated study minutes" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update (FieldValue.serverTimestamp())" },
+        "lastLoginAt": { "type": "string", "format": "date-time", "description": "Server timestamp of latest login (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "fullName", "email", "onboardingComplete", "streakDays", "totalStudyMinutes", "createdAt", "updatedAt", "lastLoginAt"]
+    },
+    "StudyDocument": {
+      "title": "StudyDocument",
+      "description": "User-uploaded PDF document metadata, extracted text, AI summary, and key concepts.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "title": { "type": "string", "description": "Display title of the study document" },
+        "fileName": { "type": "string", "description": "Original PDF or text filename" },
+        "pageCount": { "type": "integer", "description": "Number of pages processed" },
+        "fileSizeBytes": { "type": "integer", "description": "File size in bytes" },
+        "extractedText": { "type": "string", "description": "Optional extracted study text for AI context" },
+        "summary": { "type": "string", "description": "Optional AI-generated summary" },
+        "keyConcepts": { "type": "array", "description": "Up to 20 extracted key concept tags" },
+        "status": { "type": "string", "enum": ["PROCESSING", "READY", "ERROR"], "description": "Processing status" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["userId", "title", "fileName", "pageCount", "fileSizeBytes", "keyConcepts", "status", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Single message in the user's private AI StudyMate chat history.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "documentId": { "type": "string", "description": "Optional linked StudyDocument ID" },
+        "documentTitle": { "type": "string", "description": "Optional linked StudyDocument title" },
+        "role": { "type": "string", "enum": ["user", "model"], "description": "Message author role" },
+        "content": { "type": "string", "description": "Message body text" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" }
+      },
+      "required": ["userId", "role", "content", "createdAt"]
+    },
+    "SavedNote": {
+      "title": "SavedNote",
+      "description": "Saved AI summaries and personal study notes.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "title": { "type": "string", "description": "Note or summary title" },
+        "content": { "type": "string", "description": "Note or summary markdown/plain content" },
+        "category": { "type": "string", "enum": ["SUMMARY", "NOTE"], "description": "Entry category" },
+        "sourceDocTitle": { "type": "string", "description": "Optional source document title" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["userId", "title", "content", "category", "createdAt", "updatedAt"]
+    },
+    "QuizResult": {
+      "title": "QuizResult",
+      "description": "Completed quiz attempt score and identified weak subtopics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "topic": { "type": "string", "description": "Quiz topic name" },
+        "documentId": { "type": "string", "description": "Optional linked StudyDocument ID" },
+        "score": { "type": "integer", "description": "Correct answers count" },
+        "totalQuestions": { "type": "integer", "description": "Total questions count" },
+        "percentage": { "type": "integer", "description": "Score percentage 0..100" },
+        "weakSubtopics": { "type": "array", "description": "Up to 20 missed subtopics" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" }
+      },
+      "required": ["userId", "topic", "score", "totalQuestions", "percentage", "weakSubtopics", "createdAt"]
+    },
+    "Flashcard": {
+      "title": "Flashcard",
+      "description": "Spaced-repetition study flashcard belonging to a user deck.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "deckTitle": { "type": "string", "description": "Deck or topic name" },
+        "front": { "type": "string", "description": "Question or prompt side" },
+        "back": { "type": "string", "description": "Answer or explanation side" },
+        "mastered": { "type": "boolean", "description": "Whether student marked card as mastered" },
+        "reviewCount": { "type": "integer", "description": "Number of times reviewed" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["userId", "deckTitle", "front", "back", "mastered", "reviewCount", "createdAt", "updatedAt"]
+    },
+    "WeakTopic": {
+      "title": "WeakTopic",
+      "description": "Tracked weak topic requiring additional study review.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "topic": { "type": "string", "description": "Weak topic label" },
+        "subject": { "type": "string", "description": "Optional broader subject" },
+        "accuracyPercent": { "type": "integer", "description": "Current accuracy 0..100" },
+        "missCount": { "type": "integer", "description": "Total missed questions" },
+        "recommendation": { "type": "string", "description": "Optional AI study recommendation" },
+        "resolved": { "type": "boolean", "description": "Whether student resolved this weak topic" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update" }
+      },
+      "required": ["userId", "topic", "accuracyPercent", "missCount", "resolved", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Private authenticated student profile document."
+    },
+    "/users/{userId}/documents/{docId}": {
+      "schema": { "$ref": "StudyDocument" },
+      "description": "Private PDF documents and processing results owned by userId."
+    },
+    "/users/{userId}/chatMessages/{messageId}": {
+      "schema": { "$ref": "ChatMessage" },
+      "description": "Private AI StudyMate chat history owned by userId."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "SavedNote" },
+      "description": "Private saved summaries and study notes owned by userId."
+    },
+    "/users/{userId}/quizzes/{quizId}": {
+      "schema": { "$ref": "QuizResult" },
+      "description": "Private quiz history and results owned by userId."
+    },
+    "/users/{userId}/flashcards/{cardId}": {
+      "schema": { "$ref": "Flashcard" },
+      "description": "Private study flashcards owned by userId."
+    },
+    "/users/{userId}/weakTopics/{topicId}": {
+      "schema": { "$ref": "WeakTopic" },
+      "description": "Private weak topics tracker owned by userId."
+    }
+  }
+}
